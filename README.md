@@ -32,8 +32,10 @@ Al encenderla, la caja avisa al grupo familiar: *“Family Voice Box lista para 
 
 1. **Pulsa y mantén** el botón de grabar (su LED se enciende) y habla.
 2. **Suéltalo** para enviar el mensaje al grupo familiar.
-3. Cuando alguien responde con una nota de voz, la caja suena y el LED de **oír** se enciende; púlsalo para escuchar.
-4. El botón de oír **siempre suena** y se ilumina mientras lo aprietas: sin mensajes nuevos repite el último audio, las veces que quiera.
+3. Cuando alguien responde con una nota de voz, la caja suena y el LED de **oír** se enciende; púlsalo para escuchar. El LED se apaga durante toda la reproducción y, al terminar, vuelve a encenderse si quedan más notas pendientes.
+4. El botón de oír **siempre suena**: sin mensajes nuevos repite el último audio, las veces que quiera.
+
+Ese comportamiento es el modo **Telegram**, el predeterminado cada vez que arranca la caja. Desde el DM del bot, un administrador puede enviar `/mode loro` para que el botón de grabar reproduzca por el parlante lo que se acaba de grabar, sin enviarlo al grupo. `/mode agent` transcribe la grabación, genera una respuesta con OpenAI y reproduce esa respuesta por el parlante. `/mode telegram` vuelve al comportamiento normal y `/mode` informa el modo activo. Los modos loro y agent no procesan notas de voz recibidas del grupo.
 
 Simple para el niño. Cercano para todos.
 
@@ -95,7 +97,7 @@ Hay **dos botones LED** (momentáneos, active-low, pull-up interno):
 | **Oír** (última grabación / audio nuevo) | 22 | 15 | 23 | 16 |
 
 - LED de **grabar**: se enciende al detectar la pulsación y permanece encendido mientras está pulsado. En Raspberry Pi, la consola registra cuántos milisegundos tarda en iniciarse la grabación desde la pulsación.
-- LED de **oír**: se enciende mientras está pulsado, y además queda encendido solo cuando llega una nota de voz al grupo, junto con el chime (`chimes.mp3`), hasta que se reproduce. O sea: al soltar, vuelve a encendido si quedan audios nuevos y apagado si no. Para comprobar el cableado sin esperar a nadie, `npm start` enciende los dos LEDs 2 segundos al arrancar.
+- LED de **oír**: se enciende cuando llega una nota de voz al grupo, junto con el chime (`chimes.mp3`), hasta que se pulsa el botón. Se apaga durante toda la reproducción; al terminar, vuelve a encenderse si quedan audios pendientes. Para comprobar el cableado sin esperar a nadie, `npm start` enciende los dos LEDs 2 segundos al arrancar.
 - Si un LED **no enciende cuando debería**, mira el log antes de revisar cables: `journalctl -u family-voice-message-box -b | grep gpioset`. Cada encendido y cada apagado deja una línea `gpioset gpiochip0 23=1 (pid N)`, así que ahí se ve si el software llegó a pedirlo. La línea solo está energizada mientras vive ese proceso, y cualquier final inesperado suyo —permisos, chip equivocado, o que algo externo lo mate— también queda registrado. Si el log muestra el `=1` y el LED sigue apagado, el problema es eléctrico: párala (`sudo systemctl stop family-voice-message-box`) y sostén la línea a mano con `gpioset --chip gpiochip0 23=1`, que se queda bloqueado hasta que le des Ctrl+C.
 - GND: los ocho pines de masa (6, 9, 14, 20, 25, 30, 34, 39) son equivalentes, así que cada cable puede ir al que quede más cómodo. El diagrama usa uno distinto para cada masa — grabar en **6** y **9**, oír en **14** y **20** — para no meter dos cables en el mismo agujero. Quedan libres 25, 30, 34 y 39.
 
@@ -151,7 +153,7 @@ Con [Homebrew](https://brew.sh):
 brew install ffmpeg node
 ```
 
-Para `npm run start:dev`, el terminal (o Cursor) necesita permiso de **Accesibilidad**:  
+Para `npm run dev`, el terminal (o Cursor) necesita permiso de **Accesibilidad**:  
 Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.
 
 #### Windows
@@ -170,7 +172,7 @@ choco install ffmpeg nodejs
 ```
 
 Cierra y abre la terminal después de instalar para que `ffmpeg` y `node` estén en el `PATH`.  
-Nota: hoy el modo de desarrollo interactivo (`start:dev`) está pensado para macOS; en Windows puedes usar las herramientas de setup (`find:group`, `ping:tg`).
+Nota: hoy el modo de desarrollo interactivo (`dev`) está pensado para macOS; en Windows puedes usar las herramientas de setup (`find:group`, `ping:tg`).
 
 ### Configuración
 
@@ -187,7 +189,7 @@ Crea un bot y ten listo el **grupo de Telegram de la familia** (puedes crear uno
    - En BotFather: `/mybots` → elige tu bot → **Bot Settings** → **Group Privacy** → **Turn off**.
    - También puedes usar `/setprivacy` → elige el bot → **Disable**.
 
-Con `npm start` o `npm run start:dev` en ejecución, el bot responde `pong` a `ping` (sin distinguir mayúsculas) tanto en un chat privado como en el grupo familiar. Para iniciar un chat privado, primero abre el bot y envíale `/start`.
+Con `npm start` o `npm run dev` en ejecución, el bot responde `pong` a `ping` (sin distinguir mayúsculas) tanto en un chat privado como en el grupo familiar. Para iniciar un chat privado, primero abre el bot y envíale `/start`.
 
 **Crear el grupo familiar** (si aún no tienes uno)
 
@@ -222,7 +224,7 @@ Si llega `pong` al grupo, está bien. Si `CHAT_ID` es un chat privado con el bot
 
 #### Archivo `.env`
 
-Copia `.env.example` a `.env` y completa el token del bot y el `CHAT_ID` del grupo familiar:
+Copia `.env.example` a `.env` y completa el token del bot, el `CHAT_ID` del grupo familiar y `OPENAI_API_KEY`:
 
 ```bash
 cp .env.example .env
@@ -233,10 +235,11 @@ Ejemplo:
 ```env
 TELEGRAM_TOKEN=123456:ABC-DEF...
 CHAT_ID=-1001234567890
+OPENAI_API_KEY=...
 # ADMIN_USER_IDS=123456789
 ```
 
-En un chat privado con el bot, envía `/id` para ver tu ID numérico de Telegram. Ponlo en `ADMIN_USER_IDS` (varios IDs separados por coma) y reinicia la caja. Después puedes usar `/status`, `/health` y `/logs`; esos comandos solo responden a los IDs autorizados. `ping`, `/help` y `/id` no requieren autorización. `/logs` conserva avisos y errores solo en memoria desde el último arranque.
+En un chat privado con el bot, envía `/id` para ver tu ID numérico de Telegram. Ponlo en `ADMIN_USER_IDS` (varios IDs separados por coma) y reinicia la caja. Los comandos `/mode`, `/status`, `/health` y `/logs` solo responden a los IDs autorizados. `ping`, `/help` y `/id` no requieren autorización. `/logs` conserva avisos y errores solo en memoria desde el último arranque.
 
 ### Dependencias del proyecto
 
@@ -251,16 +254,16 @@ Hay dos modos, y el proceso **queda corriendo** en ambos. El hardware se detecta
 | Modo | Comando | Dónde | Entrada |
 |------|---------|-------|---------|
 | Producción | `npm start` | Solo Raspberry Pi | Botones GPIO, nada más |
-| Desarrollo | `npm run start:dev` | Raspberry Pi o Mac | Teclado, además de los botones si estás en la Pi |
+| Desarrollo | `npm run dev` | Raspberry Pi o Mac | Teclado, además de los botones si estás en la Pi |
 
-En la Pi, `start:dev` usa el mismo ffmpeg / ALSA y los mismos LEDs que producción — lo único que agrega es el teclado. Sirve para depurar la caja entera sin cablear botones ni levantar el servicio.
+En la Pi, `dev` usa el mismo ffmpeg / ALSA y los mismos LEDs que producción — lo único que agrega es el teclado. Sirve para depurar la caja entera sin cablear botones ni levantar el servicio.
 
 #### Producción
 
 En la Raspberry Pi (botones GPIO + LEDs + ffmpeg sobre ALSA):
 
 - Mantén pulsado **grabar** para hablar; suelta para enviar al grupo (el audio solo vive en `temp/` hasta enviarse).
-- Cuando alguien del grupo envía una nota de voz, suena `chimes.mp3` y el LED de **oír** se enciende; púlsalo para escucharla. Sin mensajes nuevos, ese mismo botón repite el último audio cuantas veces quieras, iluminándose mientras lo mantienes apretado.
+- Cuando alguien del grupo envía una nota de voz, suena `chimes.mp3` y el LED de **oír** se enciende; púlsalo para escucharla. El LED permanece apagado durante toda la reproducción y vuelve a encenderse al terminar si quedan más audios pendientes. Sin mensajes nuevos, ese mismo botón repite el último audio cuantas veces quieras.
 - El chime suena solo en la transición de apagado a encendido, y nunca mientras se está grabando, para no colarse en el mensaje del niño. Si `chimes.mp3` falta o ffmpeg no puede decodificarlo, lo avisa en el log una vez y la caja sigue funcionando en silencio.
 - El archivo viene masterizado a -27 LUFS, 13 dB por debajo de las notas de voz, así que se reproduce con `+13 dB` fijos (`CHIME_GAIN_DB` en `lib/chime.ts`) para que quede al mismo volumen que los mensajes. A diferencia de las voces no se usa `loudnorm`: en un clip de dos segundos el filtro bombea el nivel en vez de corregirlo. Si lo quieres más fuerte o más suave, cambia esa constante; por encima de +16 dB empieza a saturar.
 
@@ -277,7 +280,7 @@ Parlante: bcm2835 Headphones (plughw:0,0)
   Volumen de salida: 40 % — baja. Súbela con `alsamixer -c 0` (F3 = Playback) y guárdala con `sudo alsactl store`.
 ```
 
-Cuando todo está listo, **`npm start`** avisa al grupo familiar con un mensaje de texto — **“Family Voice Box lista para comunicarse!”** — así se sabe que la caja está encendida sin tener que preguntar. El aviso espera a que la caja esté **realmente escuchando** el grupo, no solo a que el programa arrancara: al iniciar descarta los mensajes viejos para no reproducirlos, y anunciarse antes de terminar esa limpieza podría tirar a la basura una respuesta inmediata. Si ese envío falla, lo registra en consola pero la caja sigue funcionando igual. `npm run start:dev` no lo manda: son sesiones de depuración y el grupo recibiría un aviso en cada reinicio.
+Cuando todo está listo, **`npm start`** avisa al grupo familiar con un mensaje de texto — **“Family Voice Box lista para comunicarse!”** — así se sabe que la caja está encendida sin tener que preguntar. El aviso espera a que la caja esté **realmente escuchando** el grupo, no solo a que el programa arrancara: al iniciar descarta los mensajes viejos para no reproducirlos, y anunciarse antes de terminar esa limpieza podría tirar a la basura una respuesta inmediata. Si ese envío falla, lo registra en consola pero la caja sigue funcionando igual. `npm run dev` no lo manda: son sesiones de depuración y el grupo recibiría un aviso en cada reinicio.
 
 #### Volumen
 
@@ -303,10 +306,10 @@ En la Pi conviene el [arranque automático](#arranque-automático-raspberry-pi) 
 
 #### Desarrollo
 
-Espacio (mantener) para grabar y `p` para oír audios del grupo. Pulsa `f` para dejar de escuchar el teclado durante esta ejecución y usar otras aplicaciones sin que espacio inicie grabaciones; reinicia el comando para volver a habilitarlo. Los botones GPIO siguen funcionando en la Pi. Los LEDs de grabar/oír se reflejan en consola (`●`/`○`) con la misma lógica que en la Pi, así que `p` también enciende el de oír mientras lo mantienes, aunque no haya nada para reproducir:
+Espacio (mantener) para grabar y `p` para oír audios del grupo. Pulsa `f` para dejar de escuchar el teclado durante esta ejecución y usar otras aplicaciones sin que espacio inicie grabaciones; reinicia el comando para volver a habilitarlo. Los botones GPIO siguen funcionando en la Pi. Los LEDs de grabar/oír se reflejan en consola (`●`/`○`) con la misma lógica que en la Pi: el de oír se apaga mientras se reproduce un audio y refleja si quedan voces pendientes al terminar:
 
 ```bash
-npm run start:dev
+npm run dev
 ```
 
 En la Pi este modo lee el teclado por evdev (`input-event`), que da key-up real. Enchufa un **teclado USB** a la Pi — el de tu sesión SSH no cuenta — y agrega tu usuario al grupo `input`:
@@ -319,7 +322,7 @@ Cierra sesión o reinicia después. Si no aparece ningún `*-event-kbd`, cae al 
 
 Si el servicio systemd está activo, párala antes (`sudo systemctl stop family-voice-message-box`) o los dos procesos pelearán por las líneas GPIO.
 
-**Calidad de audio en Mac (`start:dev`):** puede sonar mal — baja calidad, clicks y microcortes. No es un fallo de este proyecto ni del terminal: en macOS, la captura por `ffmpeg` + AVFoundation tiene ese problema conocido. El modo dev sirve para probar el flujo (botón, tiempos, Telegram), no para juzgar la calidad final del micrófono. La calidad real se evalúa en la Raspberry Pi (`npm start`).
+**Calidad de audio en Mac (`dev`):** puede sonar mal — baja calidad, clicks y microcortes. No es un fallo de este proyecto ni del terminal: en macOS, la captura por `ffmpeg` + AVFoundation tiene ese problema conocido. El modo dev sirve para probar el flujo (botón, tiempos, Telegram), no para juzgar la calidad final del micrófono. La calidad real se evalúa en la Raspberry Pi (`npm start`).
 
 Ctrl+C para salir.
 

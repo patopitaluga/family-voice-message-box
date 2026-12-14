@@ -16,7 +16,7 @@ function afplayGainArgs(gainDb?: number): string[] {
 }
 
 /**
- * Used in `create-audio-control.ts` for `npm run start:dev` on macOS.
+ * Used in `create-audio-control.ts` for `npm run dev` on macOS.
  * Records with ffmpeg (AVFoundation) and plays back with macOS `afplay`.
  */
 export function createMacAudioControl(): AudioControl {

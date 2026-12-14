@@ -16,9 +16,10 @@ export type FamilyVoiceListenerOptions = {
   adminUserIds: ReadonlySet<string>;
   /** Called with a local OGG path after each new family voice is downloaded. */
   onVoiceDownloaded: (localOggPath: string) => void | Promise<void>;
-  /** Builds an admin-only diagnostic response for a private Telegram command. */
+  /** Builds an admin-only response for a private Telegram command. */
   getDiagnosticResponse: (
-    command: 'status' | 'health' | 'logs',
+    command: 'status' | 'health' | 'logs' | 'mode',
+    modeArgument?: string,
   ) => string | Promise<string>;
 };
 
@@ -46,7 +47,7 @@ type TgUpdate = {
 
 /**
  * Used in `index.ts`.
- * Skips backlog on start; handles private diagnostic commands, replies `pong`
+ * Skips backlog on start; handles private admin commands, replies `pong`
  * to pings in private or the family group, and ignores the bot's own messages.
  */
 export function listenToFamilyGroupVoices(
@@ -116,9 +117,11 @@ export function listenToFamilyGroupVoices(
     await drainBacklog();
     markListening();
 
+    let retryDelayMs = 2000;
     while (!stopped) try {
         const { updates, nextOffset } = await fetchUpdates(30);
         offset = nextOffset;
+        retryDelayMs = 2000;
 
         for (const update of updates) {
           if (stopped) break;
@@ -128,7 +131,8 @@ export function listenToFamilyGroupVoices(
         if (stopped) break;
         if (error instanceof Error && error.name === 'AbortError') break;
         console.error('Telegram listener error:', error);
-        await sleep(2000);
+        await sleep(retryDelayMs);
+        retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
       }
   };
 
@@ -163,8 +167,9 @@ async function handleUpdate(
 
   const isFamilyGroup = String(message.chat.id) === String(options.chatId);
   const isPrivate = message.chat.type === 'private';
-  const commandMatch = message.text?.trim().match(/^\/?([a-z]+)(?:@[a-z0-9_]+)?$/i);
+  const commandMatch = message.text?.trim().match(/^\/?([a-z]+)(?:@[a-z0-9_]+)?(?:\s+(.+))?$/i);
   const command = commandMatch?.[1]?.toLowerCase();
+  const commandArgument = commandMatch?.[2]?.trim().toLowerCase();
 
   if (command === 'ping' && (isPrivate || isFamilyGroup)) {
     await tgSendMessage(options.token, message.chat.id, 'pong');
@@ -180,6 +185,10 @@ async function handleUpdate(
         'Comandos disponibles:',
         'ping — responde pong',
         '/id — muestra tu Telegram user ID',
+        '/mode loro — cambia a reproducción local de micrófono (solo administradores)',
+        '/mode agent — transcribe, responde y habla (solo administradores)',
+        '/mode telegram — vuelve al modo Telegram (solo administradores)',
+        '/mode — muestra el modo actual (solo administradores)',
         '/status — estado del proceso (solo administradores)',
         '/health — comprobaciones locales (solo administradores)',
         '/logs — últimos avisos y errores desde el arranque (solo administradores)',
@@ -201,7 +210,7 @@ async function handleUpdate(
 
   if (
     isPrivate &&
-    (command === 'status' || command === 'health' || command === 'logs')
+    (command === 'status' || command === 'health' || command === 'logs' || command === 'mode')
   ) {
     if (options.adminUserIds.size === 0) {
       await tgSendMessage(
@@ -224,7 +233,7 @@ async function handleUpdate(
       return;
     }
 
-    const response = await options.getDiagnosticResponse(command);
+    const response = await options.getDiagnosticResponse(command, commandArgument);
     await tgSendMessage(options.token, message.chat.id, response);
     return;
   }

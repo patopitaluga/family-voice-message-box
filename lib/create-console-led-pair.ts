@@ -1,6 +1,6 @@
 /**
  * Console stand-ins for the record/play LEDs (used in `index.ts` on every platform).
- * Same `Led.set` path as GPIO, so `start:dev` shows software LED state without hardware.
+ * Same `Led.set` path as GPIO, so `dev` shows software LED state without hardware.
  */
 import type { Led } from './type-led.ts';
 

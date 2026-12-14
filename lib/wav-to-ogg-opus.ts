@@ -64,7 +64,7 @@ export async function normalizeRecordedOpus(
 }
 
 /**
- * Used in `index.ts` on Mac (`start:dev`). The Pi records OGG/Opus directly.
+ * Used in `index.ts` on Mac (`dev`). The Pi records OGG/Opus directly.
  * Writes an OGG/Opus file next to the WAV (or to `oggPath` when provided).
  */
 export async function convertWavToOggOpus(

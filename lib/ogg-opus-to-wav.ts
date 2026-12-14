@@ -1,5 +1,5 @@
 /**
- * Used in `index.ts` on Mac (`start:dev`). The Pi plays OGG with ffmpeg + ALSA.
+ * Used in `index.ts` on Mac (`dev`). The Pi plays OGG with ffmpeg + ALSA.
  * `afplay` needs WAV; inbound files from Telegram are OGG.
  */
 import { runAudioCommand } from './run-audio-command.ts';

@@ -62,7 +62,7 @@ async function listKeyboardDevices(): Promise<string[]> {
 }
 
 /**
- * Used in `index.ts` for `npm run start:dev` on Raspberry Pi.
+ * Used in `index.ts` for `npm run dev` on Raspberry Pi.
  * Hold space to record; `p` plays. Returns `undefined` if no keyboard could be opened.
  */
 export async function listenToLinuxKeyboard(

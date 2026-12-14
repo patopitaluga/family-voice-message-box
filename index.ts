@@ -1,5 +1,6 @@
 import { stat, unlink } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
+import OpenAI from 'openai';
 import {
   createAudioControl,
   detectPlatform,
@@ -30,6 +31,7 @@ import { listenToFamilyGroupVoices } from './lib/listen-family-group-voices.ts';
 import { ensureTempDir, tempPath } from './lib/temp-dir.ts';
 import { getBoxHealth } from './lib/box-health.ts';
 import { getRecentDiagnosticLogs } from './lib/diagnostic-log.ts';
+import { askLlmToGenerateAgentVoiceReply } from './lib/openai-agent.ts';
 import {
   tgGetMe,
   tgRequireFamilyGroup,
@@ -38,6 +40,9 @@ import {
 } from './send-audio-tg.ts';
 
 installColoredConsole();
+
+if (!process.env.OPENAI_API_KEY?.trim()) throw new Error('OPENAI_API_KEY is not set');
+const openai = new OpenAI();
 
 /** Sent by `announceReady` once every listener is up, so the family knows the box is on. */
 const READY_MESSAGE = 'Family Voice Box lista para comunicarse!';
@@ -90,7 +95,7 @@ const platform = detectPlatform();
 if (mode === 'prod' && platform !== 'raspberry') {
   console.error(
     '`npm start` es la caja en funcionamiento y necesita una Raspberry. ' +
-      'Fuera de la Pi usa `npm run start:dev`.',
+      'Fuera de la Pi usa `npm run dev`.',
   );
   process.exit(1);
 } */
@@ -125,6 +130,10 @@ let currentRecordingPath: string | undefined;
 let recordingStartedAt: number | undefined;
 let recordButtonPressedAt: number | undefined;
 let isRecording = false;
+type InteractionMode = 'telegram' | 'loro' | 'agent';
+/** Runtime-selectable with Telegram DM commands; every process starts in Telegram mode. */
+let interactionMode: InteractionMode = 'telegram';
+let recordingMode: InteractionMode | undefined;
 
 /** Local OGG paths from the family group, waiting to be played. */
 const pendingInboundOggs: string[] = [];
@@ -133,15 +142,17 @@ const pendingInboundOggs: string[] = [];
 let lastPlayedOgg: string | undefined;
 
 let unheardAudio = false;
-let playButtonHeld = false;
+let isPlayingAudio = false;
 
 /**
- * Used in `setUnheardAudio` and the `onPlayHeld` handler.
- * Two independent reasons to be lit, so both have to be re-evaluated together:
- * otherwise draining the queue mid-press would switch the LED off under the finger.
+ * Pending Telegram voices light the play LED, but a press acknowledges one
+ * immediately. Keep it suppressed while an audio is playing; when playback
+ * finishes, re-evaluate whether any voices remain unheard.
  */
 function refreshPlayLed(): void {
-  playLed.set(unheardAudio || playButtonHeld);
+  playLed.set(
+    interactionMode === 'telegram' && unheardAudio && !isPlayingAudio,
+  );
 }
 
 /**
@@ -176,6 +187,7 @@ const handlers = {
   async onPress() {
     if (isRecording) return;
 
+    const modeAtPress = interactionMode;
     const buttonPressedAt = recordButtonPressedAt;
     recordButtonPressedAt = undefined;
     currentRecordingPath = tempPath(
@@ -188,6 +200,7 @@ const handlers = {
       currentRecordingPath = undefined;
       throw error;
     }
+    recordingMode = modeAtPress;
     if (buttonPressedAt !== undefined) {
       console.log(
         `Grabación iniciada con ${audio.name} ${String(Math.round(performance.now() - buttonPressedAt))} ms después de pulsar el botón.`,
@@ -201,6 +214,8 @@ const handlers = {
     if (!isRecording) return;
 
     isRecording = false;
+    const modeForRecording = recordingMode ?? interactionMode;
+    recordingMode = undefined;
     await audio.stopRecording();
 
     const recordedPath = currentRecordingPath;
@@ -248,6 +263,42 @@ const handlers = {
       return;
     }
 
+    if (modeForRecording === 'agent') {
+      const agentAudioPath = tempPath(`agent-${String(Date.now())}.wav`);
+      try {
+        console.log('Modo agent: transcribiendo y generando una respuesta…');
+        await askLlmToGenerateAgentVoiceReply(openai, recordedPath, agentAudioPath);
+        console.log('Modo agent: reproduciendo la respuesta…');
+        isPlayingAudio = true;
+        refreshPlayLed();
+        await audio.play(agentAudioPath);
+      } catch (error: unknown) {
+        console.error('Modo agent: no se pudo generar o reproducir la respuesta:', error);
+      } finally {
+        isPlayingAudio = false;
+        refreshPlayLed();
+        await unlink(recordedPath).catch(() => undefined);
+        await unlink(agentAudioPath).catch(() => undefined);
+      }
+      return;
+    }
+
+    if (modeForRecording === 'loro') {
+      isPlayingAudio = true;
+      refreshPlayLed();
+      try {
+        console.log('Modo loro: reproduciendo la grabación por el parlante…');
+        await audio.play(recordedPath);
+      } catch (error: unknown) {
+        console.error('No se pudo reproducir la grabación:', error);
+      } finally {
+        isPlayingAudio = false;
+        refreshPlayLed();
+        await unlink(recordedPath).catch(() => undefined);
+      }
+      return;
+    }
+
     if (durationMs !== undefined && durationMs < MIN_RECORDING_MS) {
       console.warn(
         `No se envía: ${String(durationMs)} ms está por debajo del mínimo de ${String(MIN_RECORDING_MS)} ms. ` +
@@ -288,19 +339,22 @@ const handlers = {
     }
   },
 
-  onPlayHeld(pressed: boolean) {
-    playButtonHeld = pressed;
-    refreshPlayLed();
-  },
-
   async onPlayLast() {
     if (isRecording) return;
+    if (interactionMode !== 'telegram') {
+      console.log('Modo loro: usa el botón de grabar para escuchar el micrófono.');
+      return;
+    }
 
+    isPlayingAudio = true;
+    refreshPlayLed();
     const unheard = pendingInboundOggs.shift();
     setUnheardAudio(pendingInboundOggs.length > 0);
 
     const oggPath = unheard ?? lastPlayedOgg;
     if (oggPath === undefined) {
+      isPlayingAudio = false;
+      refreshPlayLed();
       console.log('Todavía no llegó ningún audio del grupo.');
       return;
     }
@@ -330,6 +384,8 @@ const handlers = {
 
     } finally {
       if (wavPath !== undefined) await unlink(wavPath).catch(() => undefined);
+      isPlayingAudio = false;
+      refreshPlayLed();
     }
   },
 };
@@ -364,10 +420,29 @@ const telegram = listenToFamilyGroupVoices({
   chatId,
   botId: bot.id,
   adminUserIds,
-  async getDiagnosticResponse(command) {
+  async getDiagnosticResponse(command, modeArgument) {
+    if (command === 'mode') {
+      if (modeArgument === 'loro' || modeArgument === 'agent') {
+        interactionMode = modeArgument;
+        refreshPlayLed();
+        return modeArgument === 'agent'
+          ? 'Modo agent activado para la próxima grabación. Transcribiré lo que digas, generaré una respuesta y la reproduciré por el parlante. Las notas de voz del grupo se ignoran en este modo.'
+          : 'Modo loro activado para la próxima grabación. Mantén pulsado grabar y suéltalo para reproducir por el parlante. Las notas de voz del grupo se ignoran en este modo.';
+      }
+
+      if (modeArgument === 'telegram') {
+        interactionMode = 'telegram';
+        refreshPlayLed();
+        return 'Modo Telegram activado para la próxima grabación. Las grabaciones se envían al grupo familiar.';
+      }
+
+      if (modeArgument !== undefined) return 'Uso: /mode loro, /mode agent o /mode telegram. Envía /mode sin argumento para consultar el modo actual.';
+      return `Modo actual: ${interactionMode}.`;
+    }
+
     if (command === 'status') return [
       'Family Voice Box está respondiendo ✅',
-      `Modo: ${mode}`,
+      `Modo: ${interactionMode}`,
       `Plataforma: ${platform} — ${audio.name}`,
       `Tiempo activo: ${formatUptime(process.uptime())}`,
       `Grabando: ${isRecording ? 'sí' : 'no'}`,
@@ -382,6 +457,10 @@ const telegram = listenToFamilyGroupVoices({
       : `Últimos avisos/errores desde el arranque:\n${recentLogs.join('\n')}`;
   },
   async onVoiceDownloaded(localOggPath) {
+    if (interactionMode !== 'telegram') {
+      await unlink(localOggPath).catch(() => undefined);
+      return;
+    }
     pendingInboundOggs.push(localOggPath);
     setUnheardAudio(true);
   },

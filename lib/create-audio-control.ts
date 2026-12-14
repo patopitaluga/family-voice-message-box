@@ -27,7 +27,7 @@ export function createAudioControl(platform: Platform): AudioControl {
 
 /**
  * Used in `index.ts`.
- * Comes from the host, not from argv, so `npm run start:dev` on the Pi still
+ * Comes from the host, not from argv, so `npm run dev` on the Pi still
  * records with ffmpeg + ALSA instead of trying macOS AVFoundation.
  */
 export function detectPlatform(): Platform {
@@ -35,7 +35,7 @@ export function detectPlatform(): Platform {
 }
 
 /**
- * Used in `index.ts` to read the mode argv from `npm start` / `npm run start:dev`.
+ * Used in `index.ts` to read the mode argv from `npm start` / `npm run dev`.
  * `raspberry` and `mac` are the pre-`RunMode` names, still accepted so an already
  * installed systemd unit keeps working after a `git pull`.
  */
@@ -46,6 +46,6 @@ export function parseRunMode(
   if (value === 'dev' || value === 'mac') return 'dev';
 
   throw new Error(
-    'Pass "prod" (`npm start`) or "dev" (`npm run start:dev`) as the first argument',
+    'Pass "prod" (`npm start`) or "dev" (`npm run dev`) as the first argument',
   );
 }
