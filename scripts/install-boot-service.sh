@@ -49,7 +49,8 @@ sed \
 usermod -aG audio,gpio "${SERVICE_USER}" 2>/dev/null || true
 
 systemctl daemon-reload
-systemctl enable --now family-voice-message-box.service
+systemctl enable family-voice-message-box.service
+systemctl restart family-voice-message-box.service
 
 echo "Servicio instalado y activo."
 echo "  Estado:  systemctl status family-voice-message-box"

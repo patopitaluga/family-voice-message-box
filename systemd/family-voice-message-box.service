@@ -11,6 +11,9 @@ Group=__USER__
 WorkingDirectory=__APP_DIR__
 # Loads TELEGRAM_TOKEN / CHAT_ID / GPIO_* for the process environment.
 EnvironmentFile=-__APP_DIR__/.env
+# Refresh the checkout before launch when the network is available. If pulling
+# fails (for example, offline at boot), continue with the version already installed.
+ExecStartPre=-/usr/bin/git pull --ff-only
 ExecStart=__NODE__ --env-file=.env index.ts prod
 Restart=on-failure
 RestartSec=5

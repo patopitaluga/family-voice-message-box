@@ -1,5 +1,6 @@
 import { stat, unlink } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
+import packageJson from './package.json' with { type: 'json' };
 import OpenAI from 'openai';
 import {
   createAudioControl,
@@ -442,6 +443,7 @@ const telegram = listenToFamilyGroupVoices({
 
     if (command === 'status') return [
       'Family Voice Box está respondiendo ✅',
+      `Versión: ${packageJson.version}`,
       `Modo: ${interactionMode}`,
       `Plataforma: ${platform} — ${audio.name}`,
       `Tiempo activo: ${formatUptime(process.uptime())}`,

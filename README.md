@@ -352,7 +352,7 @@ sudo ./scripts/install-boot-service.sh
 
 El `chmod` sobra si clonaste el repo con `git clone` (el bit de ejecución viaja en el commit), pero hace falta si lo bajaste como ZIP o lo copiaste desde Windows o un pendrive FAT. Ejecutarlo igual no molesta.
 
-El script genera `/etc/systemd/system/family-voice-message-box.service` desde `systemd/family-voice-message-box.service`, lo habilita y lo arranca. Usa el usuario que invocó `sudo`, el `node` del `PATH` y el directorio del repo.
+El script genera `/etc/systemd/system/family-voice-message-box.service` desde `systemd/family-voice-message-box.service`, lo habilita y lo arranca. Usa el usuario que invocó `sudo`, el `node` del `PATH` y el directorio del repo. Antes de iniciar, el servicio intenta `git pull --ff-only` para actualizar el checkout. Si no hay red o el pull no puede avanzar, continúa con la versión instalada; el error queda en el journal.
 
 #### Comprobar que está corriendo
 
@@ -409,16 +409,16 @@ Ya dentro, actualizar es lo de siempre:
 ```bash
 cd ~/family-voice-message-box
 git pull
-sudo systemctl restart family-voice-message-box
+sudo ./scripts/install-boot-service.sh
 ```
 
-El `git pull` no pide credenciales porque el remoto es HTTPS público. **No hace falta reiniciar la Pi**: no hay nada cacheado, systemd lanza `node index.ts` cada vez que arranca el servicio y ahí lee el código nuevo. Si el `pull` tocó `package.json`, corre `npm install` antes del restart.
+El `git pull` no pide credenciales porque el remoto es HTTPS público. El instalador vuelve a generar la unidad, la recarga y reinicia el servicio. **No hace falta reiniciar la Pi**. Si el `git pull` tocó `package.json` o `package-lock.json`, corre `npm install` antes del instalador.
 
 El restart repite el test de LEDs y el aviso a Telegram, así que ya sirve de comprobación. Para ver el detalle, deja el `journalctl -f` de [Comprobar que está corriendo](#comprobar-que-está-corriendo) abierto en la sesión SSH mientras pulsas los botones de la caja.
 
 ##### En un solo comando desde la Mac
 
-`npm run update:pi` hace todo lo anterior sin abrir una sesión: entra por SSH, actualiza, reinicia y te muestra las últimas 25 líneas del log para que veas el arranque. Solo instala dependencias si el `git pull` tocó `package.json`, porque en la Pi eso tarda medio minuto aunque no haya nada que hacer.
+`npm run update:pi` hace todo lo anterior sin abrir una sesión: entra por SSH, actualiza, instala dependencias si cambiaron y te muestra las últimas 25 líneas del log. Para el servicio predeterminado también vuelve a instalar la unidad systemd antes de arrancar, así recoge sus cambios.
 
 Necesita una línea en el `.env` **de la Mac**:
 

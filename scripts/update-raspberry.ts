@@ -25,6 +25,10 @@ function remoteCd(dir: string): string {
  */
 function remoteScript(dir: string, service: string): string {
   const unit = quote(service);
+  const restartCommand =
+    service === 'family-voice-message-box'
+      ? 'sudo ./scripts/install-boot-service.sh'
+      : `sudo systemctl restart ${unit}`;
 
   return [
     'set -e',
@@ -39,7 +43,7 @@ function remoteScript(dir: string, service: string): string {
     '  npm install --no-audit --no-fund',
     'fi',
     `echo "==> Reiniciando ${service}"`,
-    `sudo systemctl restart ${unit}`,
+    restartCommand,
     'sleep 4',
     `systemctl is-active ${unit}`,
     `journalctl -u ${unit} -n 25 --no-pager`,
