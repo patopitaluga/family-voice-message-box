@@ -61,6 +61,7 @@ export async function stopAudioProcess(child: ChildProcess): Promise<void> {
 export async function runAudioCommand(
   command: string,
   args: string[],
+  signal?: AbortSignal,
 ): Promise<void> {
   const child = startAudioProcess(command, args);
   let stderr = '';
@@ -70,21 +71,48 @@ export async function runAudioCommand(
   });
 
   await new Promise<void>((resolve, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code, signal) => {
-      if (code === 0) {
-        resolve();
+    let settled = false;
+
+    const finish = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      child.off('error', onError);
+      child.off('exit', onExit);
+      signal?.removeEventListener('abort', onAbort);
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+
+    const onError = (error: Error): void => {
+      finish(signal?.aborted ? undefined : error);
+    };
+    const onExit = (code: number | null, exitSignal: NodeJS.Signals | null): void => {
+      if (signal?.aborted || code === 0) {
+        finish();
         return;
       }
 
       const details = stderr.trim();
-      reject(
+      finish(
         new Error(
           details.length > 0
-            ? `${command} failed (code=${String(code)}, signal=${String(signal)}): ${details}`
-            : `${command} failed (code=${String(code)}, signal=${String(signal)})`,
+            ? `${command} failed (code=${String(code)}, signal=${String(exitSignal)}): ${details}`
+            : `${command} failed (code=${String(code)}, signal=${String(exitSignal)})`,
         ),
       );
-    });
+    };
+    const onAbort = (): void => {
+      void stopAudioProcess(child).then(
+        () => finish(),
+        (error: unknown) => finish(
+          error instanceof Error ? error : new Error(String(error)),
+        ),
+      );
+    };
+
+    child.once('error', onError);
+    child.once('exit', onExit);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
   });
 }

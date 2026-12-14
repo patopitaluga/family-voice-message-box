@@ -1,6 +1,7 @@
 /**
  * Shared by `raspberry-audio.ts`, `mac-audio.ts`, `create-audio-control.ts`, and `index.ts`.
- * Grabación push-to-talk: `startRecording` / `stopRecording`; reproducción con `play`.
+ * Grabación push-to-talk: `startRecording` / `stopRecording`; reproducción con `play`,
+ * que `stopPlayback` puede interrumpir cuando el usuario la reemplaza.
  */
 
 /**
@@ -25,4 +26,5 @@ export type AudioControl = {
   startRecording(outputPath: string): Promise<void>;
   stopRecording(): Promise<void>;
   play(filePath: string, options?: PlayAudioOptions): Promise<void>;
+  stopPlayback(): Promise<void>;
 };

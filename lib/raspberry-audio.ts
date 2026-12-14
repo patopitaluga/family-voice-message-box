@@ -716,11 +716,13 @@ async function playAlsa(
   filePath: string,
   device: string,
   options?: PlayAudioOptions,
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
     await runAudioCommand(
       'ffmpeg',
       ffmpegPlayArgs(filePath, device, playbackFilterArgs(options)),
+      signal,
     );
   } catch (error: unknown) {
     if (options?.normalizePlayback !== true || !isMissingFilter(error)) throw error;
@@ -735,6 +737,7 @@ async function playAlsa(
         device,
         playbackFilterArgs({ ...options, normalizePlayback: false }),
       ),
+      signal,
     );
   }
 }
@@ -747,6 +750,8 @@ export function createRaspberryAudioControl(): AudioControl {
   let recording: ChildProcess | undefined;
   let recordEncoderArgs: string[] | undefined;
   let loggedPlayback = false;
+  let playbackController: AbortController | undefined;
+  let playbackTask: Promise<void> | undefined;
 
   return {
     name: `raspberry (${recorder} / alsa)`,
@@ -803,14 +808,36 @@ export function createRaspberryAudioControl(): AudioControl {
       await stopAudioProcess(child);
     },
 
-    async play(filePath: string, options?: PlayAudioOptions): Promise<void> {
-      const device = (await pickPlaybackDevice()) ?? 'default';
-      if (device !== 'default' && !loggedPlayback) {
-        loggedPlayback = true;
-        console.log(`Reproducción ALSA: ${device}`);
-      }
+    async stopPlayback(): Promise<void> {
+      const controller = playbackController;
+      if (controller === undefined) return;
+      controller.abort();
+      await playbackTask?.catch(() => undefined);
+    },
 
-      await playAlsa(filePath, device, options);
+    async play(filePath: string, options?: PlayAudioOptions): Promise<void> {
+      const controller = new AbortController();
+      playbackController = controller;
+      const task = (async (): Promise<void> => {
+        const device = (await pickPlaybackDevice()) ?? 'default';
+        if (controller.signal.aborted) return;
+        if (device !== 'default' && !loggedPlayback) {
+          loggedPlayback = true;
+          console.log(`Reproducción ALSA: ${device}`);
+        }
+
+        await playAlsa(filePath, device, options, controller.signal);
+      })();
+      playbackTask = task;
+
+      try {
+        await task;
+      } finally {
+        if (playbackController === controller) {
+          playbackController = undefined;
+          playbackTask = undefined;
+        }
+      }
     },
   };
 }

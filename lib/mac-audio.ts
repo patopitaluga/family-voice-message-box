@@ -22,6 +22,8 @@ function afplayGainArgs(gainDb?: number): string[] {
 export function createMacAudioControl(): AudioControl {
   let recording: ChildProcess | undefined;
   let recordingStderr = '';
+  let playbackController: AbortController | undefined;
+  let playbackTask: Promise<void> | undefined;
 
   return {
     name: 'mac (ffmpeg / afplay)',
@@ -116,11 +118,31 @@ export function createMacAudioControl(): AudioControl {
       await stopAudioProcess(child);
     },
 
+    async stopPlayback(): Promise<void> {
+      const controller = playbackController;
+      if (controller === undefined) return;
+      controller.abort();
+      await playbackTask?.catch(() => undefined);
+    },
+
     async play(filePath: string, options?: PlayAudioOptions): Promise<void> {
-      await runAudioCommand('afplay', [
-        ...afplayGainArgs(options?.gainDb),
-        filePath,
-      ]);
+      const controller = new AbortController();
+      playbackController = controller;
+      const task = runAudioCommand(
+        'afplay',
+        [...afplayGainArgs(options?.gainDb), filePath],
+        controller.signal,
+      );
+      playbackTask = task;
+
+      try {
+        await task;
+      } finally {
+        if (playbackController === controller) {
+          playbackController = undefined;
+          playbackTask = undefined;
+        }
+      }
     },
   };
 }

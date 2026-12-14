@@ -158,15 +158,15 @@ function refreshPlayLed(): void {
 
 /**
  * Used when a family voice arrives or after play drains the queue.
- * The chime only sounds on the off → on edge, and not while recording: playback
- * would bleed into the message the child is speaking.
+ * The chime only sounds on the off → on edge, and not while recording or
+ * playing requested audio: it should not mask the child's voice or message.
  */
 function setUnheardAudio(pending: boolean): void {
   const turnedOn = pending && !unheardAudio;
   unheardAudio = pending;
   refreshPlayLed();
 
-  if (turnedOn && !isRecording) void playChime(audio);
+  if (turnedOn && !isRecording && !isPlayingAudio) void playChime(audio);
 }
 
 /** Used in `onPlayLast` to forget a repeat whose file is no longer on disk. */
@@ -183,6 +183,10 @@ const handlers = {
   onRecordHeld(pressed: boolean) {
     if (pressed && platform === 'raspberry') recordButtonPressedAt = performance.now();
     recordLed.set(pressed);
+  },
+
+  onPlayHeld(pressed: boolean) {
+    if (pressed) void audio.stopPlayback();
   },
 
   async onPress() {
@@ -362,6 +366,7 @@ const handlers = {
 
     let wavPath: string | undefined;
     try {
+      await audio.stopPlayback();
       console.log(
         unheard === undefined
           ? 'Repitiendo el último audio del grupo…'
