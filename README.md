@@ -385,10 +385,12 @@ Los errores salen **en rojo** y los avisos en amarillo, tanto en la terminal com
 **No ejecutes `npm start` mientras el servicio corre**: los dos procesos pelearían por las mismas líneas GPIO y `gpiomon` fallaría. Párala primero.
 
 ```bash
-sudo systemctl stop family-voice-message-box
+npm run stop:pi                         # detener el servicio
 sudo systemctl restart family-voice-message-box   # después de un git pull
 sudo systemctl disable --now family-voice-message-box
 ```
+
+`npm run stop:pi` puede pedir la contraseña de `sudo`.
 
 El usuario del servicio debe pertenecer a los grupos `audio` y `gpio` (el script lo intenta con `usermod`). Si acabas de agregarlos, reinicia la sesión o la Pi.
 

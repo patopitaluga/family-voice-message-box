@@ -13,6 +13,7 @@
     "ping:tg": "node --env-file=.env ping-tg.ts",
     "find:group": "node --env-file=.env find-group-tg.ts",
     "update:pi": "node --env-file=.env scripts/update-raspberry.ts",
+    "stop:pi": "sudo systemctl stop family-voice-message-box",
     "lint": "eslint ."
   },
   "private": true,
