@@ -1,6 +1,6 @@
 {
   "name": "family-voice-message-box",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Caja con un botón para que un niño envíe mensajes de voz al grupo de Telegram de la familia y escuche las respuestas.",
   "type": "module",
   "license": "MIT",
